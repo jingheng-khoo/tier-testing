@@ -36,16 +36,31 @@ dialog{background:var(--card);color:var(--ink);border:2px solid var(--line);max-
 dialog form{flex-direction:column}
 dialog input{flex:none}
 footer{margin-top:40px}
+#modes button,.primary,footer button,li button{transition:transform .15s,border-color .2s,filter .2s}
+button:not(:disabled):hover{transform:translateY(-2px);filter:brightness(1.08)}
+button:not(:disabled):active{transform:scale(.96)}
+#modes button.picked{animation:pop .3s ease-out}
+li.new{animation:slide .35s ease-out}
+.alert{background:var(--gold);color:var(--card);padding:14px;border-radius:4px;font-weight:800;animation:pulse 1.2s ease-in-out infinite}
+#msg:not(:empty){position:fixed;left:16px;right:16px;bottom:16px;max-width:520px;margin:auto;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:4px;animation:slide .25s ease-out;z-index:2}
+label{flex:1 1 200px;display:flex;flex-direction:column;gap:4px}
+label input{flex:none;width:100%}
+#join .primary{align-self:flex-end}
+@keyframes pop{50%{transform:scale(1.06)}}
+@keyframes slide{from{opacity:0;transform:translateY(10px)}}
+@keyframes pulse{50%{transform:scale(1.02)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <main>
 <h1>Get tier-tested</h1>
-<p>Pick a mode, join the line and keep this page open. A tester will contact you on Discord.</p>
+<p>1. Pick a mode. 2. Enter your names. 3. Keep this page open until it says you're up.</p>
+<div id="up" role="alert" hidden></div>
 <div id="modes"></div>
 <form id="join">
-  <input id="ign" placeholder="In-game name" aria-label="In-game name" maxlength="24" required>
-  <input id="discord" placeholder="Discord username" aria-label="Discord username" maxlength="40" required>
+  <label>In-game name<input id="ign" maxlength="24" autocomplete="nickname" required></label>
+  <label>Discord username<input id="discord" maxlength="40" required></label>
   <button class="primary" id="joinBtn" disabled>Connecting…</button>
 </form>
 <div id="msg" role="status"></div>
@@ -81,7 +96,14 @@ const firebaseConfig = {
 const MODES=["Sword","UHC","Mace","Bedfight","Fireball Fight","Cart","Crystal","Java","Skywars","Combo","Hole"];
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
-const say=t=>$("msg").textContent=t;
+let timer;
+const say=t=>{$("msg").textContent=t;clearTimeout(timer);if(t)timer=setTimeout(()=>$("msg").textContent="",6000)};
+const seen=new Set();
+let popped="", wasUp="";
+for(const k of ["ign","discord"]){
+  try{$(k).value=localStorage.getItem(k)||""}catch{}
+  $(k).oninput=()=>{try{localStorage.setItem(k,$(k).value)}catch{}};
+}
 
 const app=initializeApp(firebaseConfig), auth=getAuth(app), db=getFirestore(app);
 isSupported().then(ok=>ok&&getAnalytics(app)).catch(()=>{});
@@ -98,14 +120,16 @@ function render(){
     b.type="button";
     b.setAttribute("aria-pressed",m===mode);
     b.append(el("b",m),el("small",me?(me.status==="testing"?"You're up":"You're #"+position(me)):n+" waiting"));
-    b.onclick=()=>{mode=m;say("");render()};
+    if(popped===m)b.className+=" picked";
+    b.onclick=()=>{mode=popped=m;say("");render();popped=""};
     return b;
   }));
 
   $("title").textContent=mode+" queue";
   const rows=queue.filter(q=>q.mode===mode).map(q=>{
     const isMe=user&&q.uid===user.uid;
-    const li=el("li","",isMe?"mine":"");
+    const li=el("li","",(isMe?"mine":"")+(seen.has(q.id)?"":" new"));
+    seen.add(q.id);
     const status=q.status==="testing"?"being tested by "+q.tester:"#"+position(q);
     const info=el("span",q.ign+(isMe?" (you)":"")+", "+status);
     li.append(info);
@@ -119,6 +143,16 @@ function render(){
   });
   $("list").replaceChildren(...(rows.length?rows:[el("li","Nobody is in this queue yet.")]));
 
+  const up=queue.filter(q=>user&&q.uid===user.uid&&q.status==="testing");
+  const text=up.map(q=>"You're up for "+q.mode+"! "+q.tester+" will contact you on Discord.").join(" ");
+  $("up").hidden=!text;
+  $("up").className=text?"alert":"";
+  if(text!==wasUp){
+    $("up").textContent=wasUp=text;
+    document.title=text?"You're up! Tier test":"Bloxd tier test queue";
+    if(text) navigator.vibrate?.([200,100,200]);
+  }
+
   const btn=$("joinBtn");
   btn.disabled=!user||tester||busy||!!mine(mode);
   btn.textContent=!user?"Connecting…":tester?"Signed in as tester":mine(mode)?"Already in "+mode:"Join "+mode+" queue";
@@ -128,7 +162,13 @@ function render(){
 function fail(e){console.error(e);say("That didn't work. Check your connection and try again. ("+(e.code||e.message)+")")}
 function action(label,fn){
   const b=el("button",label);
-  b.onclick=()=>{b.disabled=true;fn().catch(e=>{b.disabled=false;fail(e)})};
+  b.onclick=()=>{
+    if(label!=="Start test"&&!b.dataset.sure){
+      b.dataset.sure=1;b.textContent="Tap again to confirm";
+      setTimeout(()=>{delete b.dataset.sure;b.textContent=label},3000);
+      return;
+    }
+    b.disabled=true;fn().catch(e=>{b.disabled=false;fail(e)})};
   return b;
 }
 function remove(id){
