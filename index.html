@@ -51,6 +51,8 @@ label input{flex:none;width:100%}
 @keyframes slide{from{opacity:0;transform:translateY(10px)}}
 @keyframes pulse{50%{transform:scale(1.02)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#tiers{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:12px 0}
+#tierdlg{width:min(320px,90vw)}
 </style>
 </head>
 <body>
@@ -67,6 +69,14 @@ label input{flex:none;width:100%}
 <div id="msg" role="status"></div>
 <h2 id="title"></h2>
 <ol id="list"></ol>
+<h2 id="rtitle"></h2>
+<ol id="results"></ol>
+<dialog id="tierdlg">
+  <p id="who"></p>
+  <div id="tiers"></div>
+  <button type="button" id="notier">Cancel</button>
+  <div id="terr" role="alert"></div>
+</dialog>
 <footer><button id="staff">Tester sign in</button></footer>
 <dialog id="dlg">
   <form id="login">
@@ -110,6 +120,8 @@ const app=initializeApp(firebaseConfig), auth=getAuth(app), db=getFirestore(app)
 isSupported().then(ok=>ok&&getAnalytics(app)).catch(()=>{});
 let mode=MODES[0], queue=[], user=null, tester=false, busy=false;
 const contacts=new Map();
+const TIERS=[1,2,3,4,5,6].flatMap(n=>["HT"+n,"MT"+n,"LT"+n]);
+let results=[], grading=null;
 
 const mine=m=>user&&queue.find(q=>q.uid===user.uid&&q.mode===m);
 const position=e=>queue.filter(q=>q.mode===e.mode&&q.status==="waiting").findIndex(q=>q.id===e.id)+1;
@@ -138,7 +150,12 @@ function render(){
       if(contacts.has(q.id)) info.textContent+=", Discord: "+contacts.get(q.id);
       else getDoc(doc(db,"contacts",q.id)).then(s=>{if(s.exists()){contacts.set(q.id,s.data().discord);render()}}).catch(fail);
       if(q.status==="waiting") li.append(action("Start test",()=>updateDoc(doc(db,"queue",q.id),{status:"testing",tester:user.email.split("@")[0]})));
-      li.append(action("Done",()=>remove(q.id)));
+      if(q.status==="testing"){
+        const g=el("button","Give tier","primary");
+        g.onclick=()=>{grading=q;$("who").textContent="Tier for "+q.ign+" in "+q.mode;$("terr").textContent="";$("tierdlg").showModal()};
+        li.append(g);
+      }
+      li.append(action("Remove",()=>remove(q.id)));
     } else if(isMe) li.append(action("Leave queue",()=>remove(q.id)));
     return li;
   });
@@ -153,6 +170,14 @@ function render(){
     document.title=text?"You're up! Tier test":"Bloxd tier test queue";
     if(text) navigator.vibrate?.([200,100,200]);
   }
+
+  $("rtitle").textContent=mode+" tiers";
+  const ranked=results.filter(r=>r.mode===mode).sort((a,b)=>TIERS.indexOf(a.tier)-TIERS.indexOf(b.tier));
+  $("results").replaceChildren(...(ranked.length?ranked.map(r=>{
+    const li=el("li","");
+    li.append(el("b",r.tier),el("span",r.ign));
+    return li;
+  }):[el("li","No tiers given yet.")]));
 
   const btn=$("joinBtn");
   btn.disabled=!user||tester||busy||!!mine(mode);
@@ -178,6 +203,22 @@ function remove(id){
   batch.delete(doc(db,"contacts",id));
   return batch.commit();
 }
+
+$("tiers").replaceChildren(...TIERS.map(tier=>{
+  const b=el("button",tier);
+  b.type="button";
+  b.onclick=async()=>{
+    const {id,ign,mode:m}=grading, batch=writeBatch(db);
+    batch.set(doc(db,"results",id),{ign,mode:m,tier,tester:user.email.split("@")[0],testedAt:serverTimestamp()});
+    batch.delete(doc(db,"queue",id));
+    batch.delete(doc(db,"contacts",id));
+    $("terr").textContent="Saving…";
+    try{await batch.commit();$("tierdlg").close();say(ign+" is now "+tier+" in "+m+".")}
+    catch(x){$("terr").textContent="Not saved: "+(x.code||x.message)}
+  };
+  return b;
+}));
+$("notier").onclick=()=>$("tierdlg").close();
 
 $("join").onsubmit=async e=>{
   e.preventDefault();
@@ -219,6 +260,7 @@ onAuthStateChanged(auth,async u=>{
     render();
   }
 });
+onSnapshot(collection(db,"results"),s=>{results=s.docs.map(d=>d.data());render()},fail);
 onSnapshot(query(collection(db,"queue"),orderBy("createdAt")),s=>{
   queue=s.docs.map(d=>({id:d.id,...d.data()}));render();
 },fail);
