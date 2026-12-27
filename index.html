@@ -53,6 +53,10 @@ label input{flex:none;width:100%}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #tiers{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:12px 0}
 #tierdlg{width:min(320px,90vw)}
+#staff{width:100%;padding:18px;font-size:1.25rem;font-weight:800}
+#dlg{width:min(460px,94vw);max-width:94vw;padding:24px;font-size:1.25rem;border-radius:8px}
+#dlg input,#dlg button{width:100%;padding:16px}
+footer{display:none}
 </style>
 </head>
 <body>
@@ -254,6 +258,7 @@ $("login").onsubmit=async e=>{
 onAuthStateChanged(auth,async u=>{
   user=u;tester=false;contacts.clear();render();
   if(!u) return signInAnonymously(auth).catch(fail);
+  if(!u.isAnonymous) return signOut(auth).catch(fail);
   if(!u.isAnonymous){
     try{tester=(await getDoc(doc(db,"testers",u.uid))).exists()}catch(e){fail(e)}
     if(!tester) say("This account isn't on the tester list.");
