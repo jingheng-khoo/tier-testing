@@ -129,6 +129,18 @@ const TIERS=[1,2,3,4,5,6].flatMap(n=>["HT"+n,"MT"+n,"LT"+n]);
 let results=[], grading=null;
 
 const mine=m=>user&&queue.find(q=>q.uid===user.uid&&q.mode===m);
+// The tester field carries the display name and optional Bloxd lobby.
+const lobbySeparator=" | Bloxd lobby: ";
+function testDetails(value){
+  const [name,...lobby]=String(value||"").split(lobbySeparator);
+  return {name,lobby:lobby.join(lobbySeparator)};
+}
+function upMessage(q){
+  const {name,lobby}=testDetails(q.tester);
+  return lobby
+    ? "You're up for "+q.mode+"! Join Bloxd lobby: "+lobby+" (tester: "+name+")."
+    : "You're up for "+q.mode+"! "+name+" will email you.";
+}
 const position=e=>queue.filter(q=>q.mode===e.mode&&q.status==="waiting").findIndex(q=>q.id===e.id)+1;
 
 function render(){
@@ -148,7 +160,7 @@ function render(){
     const isMe=user&&q.uid===user.uid;
     const li=el("li","",(isMe?"mine":"")+(seen.has(q.id)?"":" new"));
     seen.add(q.id);
-    const status=q.status==="testing"?"being tested by "+q.tester:"#"+position(q);
+    const status=q.status==="testing"?"being tested by "+testDetails(q.tester).name+(testDetails(q.tester).lobby?" · Bloxd lobby: "+testDetails(q.tester).lobby:""):"#"+position(q);
     const info=el("span",q.ign+(isMe?" (you)":"")+", "+status);
     li.append(info);
     if(tester){
@@ -167,7 +179,7 @@ function render(){
   $("list").replaceChildren(...(rows.length?rows:[el("li","Nobody is in this queue yet.")]));
 
   const up=queue.filter(q=>user&&q.uid===user.uid&&q.status==="testing");
-  const text=up.map(q=>"You're up for "+q.mode+"! "+q.tester+" will email you.").join(" ");
+  const text=up.map(upMessage).join(" ");
   $("up").hidden=!text;
   $("up").className=text?"alert":"";
   if(text!==wasUp){
