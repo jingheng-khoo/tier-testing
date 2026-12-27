@@ -35,6 +35,7 @@ li.mine{border-color:var(--gold)}
 dialog{background:var(--card);color:var(--ink);border:2px solid var(--line);max-width:320px}
 dialog form{flex-direction:column}
 dialog input{flex:none}
+#err{overflow-wrap:anywhere;color:var(--gold)}
 footer{margin-top:40px}
 #modes button,.primary,footer button,li button{transition:transform .15s,border-color .2s,filter .2s}
 button:not(:disabled):hover{transform:translateY(-2px);filter:brightness(1.08)}
@@ -194,8 +195,19 @@ $("staff").onclick=()=>tester?signOut(auth).catch(fail):$("dlg").showModal();
 $("cancel").onclick=()=>$("dlg").close();
 $("login").onsubmit=async e=>{
   e.preventDefault();
-  try{await signInWithEmailAndPassword(auth,$("email").value,$("pass").value);$("dlg").close();$("err").textContent=""}
-  catch{$("err").textContent="Wrong email or password."}
+  const b=$("login").querySelector(".primary");
+  b.disabled=true;b.textContent="Signing in…";$("err").textContent="";
+  try{
+    const {user:u}=await signInWithEmailAndPassword(auth,$("email").value.trim(),$("pass").value);
+    const found=(await getDoc(doc(db,"testers",u.uid))).exists();
+    if(found){$("dlg").close();say("Signed in as tester.")}
+    else $("err").textContent="Signed in, but there's no tester record. Create testers/"+u.uid+" in Firestore, then try again.";
+    if(found&&!tester){tester=true;render()}
+  }catch(x){
+    console.error(x);
+    $("err").textContent="Sign in failed: "+(x.code||x.message);
+  }
+  b.disabled=false;b.textContent="Sign in";
 };
 
 onAuthStateChanged(auth,async u=>{
