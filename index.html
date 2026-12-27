@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bloxd tier test queue</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#e8edf5;--card:#fff;--ink:#17213a;--mute:#56617a;--line:#b9c3d8;--blue:#2f55d4;--on:#fff;--gold:#8a5a00}
+@media (prefers-color-scheme:dark){:root{--bg:#121a2e;--card:#1c2742;--ink:#eef2fb;--mute:#a7b2cc;--line:#3a486b;--blue:#8aa6ff;--on:#0f1730;--gold:#ffc857}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.5 "Bricolage Grotesque",system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:24px 16px 56px}
+h1{font-size:clamp(2.2rem,8vw,4rem);line-height:1;font-weight:800;margin:16px 0 8px}
+h2{margin:32px 0 8px;font-weight:800}
+p{margin:0 0 16px;color:var(--mute)}
+button,input{font:inherit;color:inherit;border:2px solid var(--line);background:var(--card);padding:10px 14px;border-radius:4px}
+button{cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.primary{background:var(--blue);border-color:var(--blue);color:var(--on);font-weight:800}
+#modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+#modes button{text-align:left;border-bottom-width:6px}
+#modes button[aria-pressed=true]{border-color:var(--blue)}
+#modes b{display:block;font-size:1.15rem;font-weight:800}
+#modes small{color:var(--mute)}
+#modes .mine small{color:var(--gold)}
+form{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+form input{flex:1 1 200px;min-width:0}
+ol{padding:0;list-style:none}
+li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--card);border:2px solid var(--line);border-radius:4px;padding:10px 12px;margin-bottom:6px}
+li span{flex:1;min-width:160px;overflow-wrap:anywhere}
+li.mine{border-color:var(--gold)}
+#msg{min-height:1.5em;color:var(--gold);margin-top:8px}
+dialog{background:var(--card);color:var(--ink);border:2px solid var(--line);max-width:320px}
+dialog form{flex-direction:column}
+dialog input{flex:none}
+footer{margin-top:40px}
+</style>
+</head>
+<body>
+<main>
+<h1>Get tier-tested</h1>
+<p>Pick a mode, join the line and keep this page open. A tester will contact you on Discord.</p>
+<div id="modes"></div>
+<form id="join">
+  <input id="ign" placeholder="In-game name" aria-label="In-game name" maxlength="24" required>
+  <input id="discord" placeholder="Discord username" aria-label="Discord username" maxlength="40" required>
+  <button class="primary" id="joinBtn" disabled>Connecting…</button>
+</form>
+<div id="msg" role="status"></div>
+<h2 id="title"></h2>
+<ol id="list"></ol>
+<footer><button id="staff">Tester sign in</button></footer>
+<dialog id="dlg">
+  <form id="login">
+    <input id="email" type="email" placeholder="Email" aria-label="Email" required>
+    <input id="pass" type="password" placeholder="Password" aria-label="Password" required>
+    <button class="primary">Sign in</button>
+    <button type="button" id="cancel">Cancel</button>
+    <div id="err" role="alert"></div>
+  </form>
+</dialog>
+</main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAnalytics,isSupported} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-analytics.js";
+import {getAuth,onAuthStateChanged,signInAnonymously,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getFirestore,collection,doc,query,orderBy,onSnapshot,getDoc,updateDoc,writeBatch,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAFTvAymmwDQZXm2yay8Cf3kFsE62LDUWs",
+  authDomain: "tier-testing-bloxd.firebaseapp.com",
+  projectId: "tier-testing-bloxd",
+  storageBucket: "tier-testing-bloxd.firebasestorage.app",
+  messagingSenderId: "483704477172",
+  appId: "1:483704477172:web:d1570e300a9814e50d55a1",
+  measurementId: "G-97T1JEF6Z6"
+};
+
+const MODES=["Sword","UHC","Mace","Bedfight","Fireball Fight","Cart","Crystal","Java","Skywars","Combo","Hole"];
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
+const say=t=>$("msg").textContent=t;
+
+const app=initializeApp(firebaseConfig), auth=getAuth(app), db=getFirestore(app);
+isSupported().then(ok=>ok&&getAnalytics(app)).catch(()=>{});
+let mode=MODES[0], queue=[], user=null, tester=false, busy=false;
+const contacts=new Map();
+
+const mine=m=>user&&queue.find(q=>q.uid===user.uid&&q.mode===m);
+const position=e=>queue.filter(q=>q.mode===e.mode&&q.status==="waiting").findIndex(q=>q.id===e.id)+1;
+
+function render(){
+  $("modes").replaceChildren(...MODES.map(m=>{
+    const me=mine(m), n=queue.filter(q=>q.mode===m&&q.status==="waiting").length;
+    const b=el("button","",me?"mine":"");
+    b.type="button";
+    b.setAttribute("aria-pressed",m===mode);
+    b.append(el("b",m),el("small",me?(me.status==="testing"?"You're up":"You're #"+position(me)):n+" waiting"));
+    b.onclick=()=>{mode=m;say("");render()};
+    return b;
+  }));
+
+  $("title").textContent=mode+" queue";
+  const rows=queue.filter(q=>q.mode===mode).map(q=>{
+    const isMe=user&&q.uid===user.uid;
+    const li=el("li","",isMe?"mine":"");
+    const status=q.status==="testing"?"being tested by "+q.tester:"#"+position(q);
+    const info=el("span",q.ign+(isMe?" (you)":"")+", "+status);
+    li.append(info);
+    if(tester){
+      if(contacts.has(q.id)) info.textContent+=", Discord: "+contacts.get(q.id);
+      else getDoc(doc(db,"contacts",q.id)).then(s=>{if(s.exists()){contacts.set(q.id,s.data().discord);render()}}).catch(fail);
+      if(q.status==="waiting") li.append(action("Start test",()=>updateDoc(doc(db,"queue",q.id),{status:"testing",tester:user.email.split("@")[0]})));
+      li.append(action("Done",()=>remove(q.id)));
+    } else if(isMe) li.append(action("Leave queue",()=>remove(q.id)));
+    return li;
+  });
+  $("list").replaceChildren(...(rows.length?rows:[el("li","Nobody is in this queue yet.")]));
+
+  const btn=$("joinBtn");
+  btn.disabled=!user||tester||busy||!!mine(mode);
+  btn.textContent=!user?"Connecting…":tester?"Signed in as tester":mine(mode)?"Already in "+mode:"Join "+mode+" queue";
+  $("staff").textContent=tester?"Sign out":"Tester sign in";
+}
+
+function fail(e){console.error(e);say("That didn't work. Check your connection and try again. ("+(e.code||e.message)+")")}
+function action(label,fn){
+  const b=el("button",label);
+  b.onclick=()=>{b.disabled=true;fn().catch(e=>{b.disabled=false;fail(e)})};
+  return b;
+}
+function remove(id){
+  const batch=writeBatch(db);
+  batch.delete(doc(db,"queue",id));
+  batch.delete(doc(db,"contacts",id));
+  return batch.commit();
+}
+
+$("join").onsubmit=async e=>{
+  e.preventDefault();
+  const ign=$("ign").value.trim(), discord=$("discord").value.trim();
+  if(!ign||!discord) return say("Enter both your in-game name and Discord username.");
+  const id=user.uid+"_"+mode, batch=writeBatch(db), joined=mode;
+  batch.set(doc(db,"queue",id),{uid:user.uid,mode,ign,status:"waiting",createdAt:serverTimestamp()});
+  batch.set(doc(db,"contacts",id),{uid:user.uid,discord});
+  busy=true;render();
+  try{await batch.commit();say("Joined the "+joined+" queue.")}catch(err){fail(err)}
+  busy=false;render();
+};
+
+$("staff").onclick=()=>tester?signOut(auth).catch(fail):$("dlg").showModal();
+$("cancel").onclick=()=>$("dlg").close();
+$("login").onsubmit=async e=>{
+  e.preventDefault();
+  try{await signInWithEmailAndPassword(auth,$("email").value,$("pass").value);$("dlg").close();$("err").textContent=""}
+  catch{$("err").textContent="Wrong email or password."}
+};
+
+onAuthStateChanged(auth,async u=>{
+  user=u;tester=false;contacts.clear();render();
+  if(!u) return signInAnonymously(auth).catch(fail);
+  if(!u.isAnonymous){
+    try{tester=(await getDoc(doc(db,"testers",u.uid))).exists()}catch(e){fail(e)}
+    if(!tester) say("This account isn't on the tester list.");
+    render();
+  }
+});
+onSnapshot(query(collection(db,"queue"),orderBy("createdAt")),s=>{
+  queue=s.docs.map(d=>({id:d.id,...d.data()}));render();
+},fail);
+render();
+</script>
+</body>
+</html>
