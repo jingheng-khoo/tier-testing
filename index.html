@@ -35,8 +35,31 @@ dialog form{display:flex;flex-direction:column;gap:12px}dialog label{flex:none}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .panel{display:flex;flex-wrap:wrap;gap:12px;padding:20px;margin:12px 0;background:var(--card);border:1px solid var(--line);border-radius:16px}.panel h2,.panel p{flex:1 1 100%;margin:0}.panel button{flex:1 1 100%}
 </style>
+<style>
+h1{background-size:200% 200%;background-image:linear-gradient(120deg,#242444,#17363a,#38305d,#242444);animation:rise .6s ease-out,flow 10s ease infinite}
+.panel:not([hidden]),#join:not([hidden]){animation:rise .45s ease-out}
+.intro #modes button,.intro li{animation:rise .5s ease-out backwards}
+.intro #modes button:nth-child(2n){animation-delay:.08s}.intro #modes button:nth-child(3n){animation-delay:.16s}.intro #modes button:nth-child(5n){animation-delay:.24s}
+#modes button.picked{animation:pop .35s ease-out}
+.primary:not(:disabled){background-image:linear-gradient(110deg,transparent 35%,#fff4 50%,transparent 65%);background-size:250% 100%;animation:shine 3s linear infinite}
+li{transition:transform .2s,border-color .2s}li:hover{transform:translateX(4px)}
+li.mine,.alert:not([hidden]){animation:glow 1.6s ease-in-out infinite}
+#msg:not(:empty){animation:rise .3s ease-out}
+dialog[open]{animation:pop-in .3s cubic-bezier(.2,1.4,.5,1)}
+dialog[open] #tiers button{animation:rise .35s ease-out backwards}
+#tiers button:nth-child(3n+2){animation-delay:.07s}#tiers button:nth-child(3n){animation-delay:.14s}
+input{transition:box-shadow .2s,border-color .2s}input:focus{border-color:#a99bff;box-shadow:0 0 0 4px #806bff44}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}}
+@keyframes flow{50%{background-position:100% 100%}}
+@keyframes pop{50%{transform:scale(1.08)}}
+@keyframes pop-in{from{opacity:0;transform:scale(.85)}}
+@keyframes shine{from{background-position:150% 0}to{background-position:-100% 0}}
+@keyframes glow{50%{box-shadow:0 0 22px #ffd08066}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
 </head>
-<body>
+<body class="intro">
+<script>setTimeout(()=>document.body.classList.remove("intro"),1500)</script>
 <main>
 <h1>Get tier-tested</h1>
 <p>1. Pick a mode. 2. Enter your names. 3. Keep this page open until it says you're up.</p>
